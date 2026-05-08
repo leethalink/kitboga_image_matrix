@@ -15,22 +15,57 @@ const ALTERNATE_RULES = {
 
 let themeBag = [];
 let currentMatrix = null;
+let attemptCount = 0;
+let completionSent = false;
+
+const MAX_ATTEMPTS_BEFORE_SUCCESS = 7;
+
+function sendSuccessToGameShell() {
+  if (completionSent) {
+    return;
+  }
+
+  completionSent = true;
+  window.top.postMessage({ type: "success" }, "*");
+}
+
+function sendFailToGameShell() {
+  if (completionSent) {
+    return;
+  }
+
+  completionSent = true;
+  window.top.postMessage({ type: "fail" }, "*");
+}
 
 skipButton.addEventListener("click", function () {
+  attemptCount = 0;
+  completionSent = false;
+
   gameOverlay.classList.add("show");
   skipButton.style.display = "none";
   loadNextThemeMatrix();
 });
 
 retryButton.addEventListener("click", function () {
+  if (retryButton.dataset.action === "complete") {
+    sendSuccessToGameShell();
+    return;
+  }
+
   loadNextThemeMatrix();
 });
 
 returnButton.addEventListener("click", function () {
+  sendFailToGameShell();
+
   gameOverlay.classList.remove("show");
   skipButton.style.display = "block";
   resetTileStates();
   clearResponse();
+
+  retryButton.textContent = "Try Again";
+  retryButton.dataset.action = "retry";
   retryButton.classList.add("hidden");
   returnButton.classList.add("hidden");
 });
@@ -38,6 +73,10 @@ returnButton.addEventListener("click", function () {
 function loadNextThemeMatrix() {
   resetTileStates();
   clearResponse();
+
+  retryButton.textContent = "Try Again";
+  retryButton.dataset.action = "retry";
+
   retryButton.classList.add("hidden");
   returnButton.classList.add("hidden");
 
@@ -179,6 +218,7 @@ function getUniqueColorOddInfo(items) {
       if (!colorMap[color]) {
         colorMap[color] = [];
       }
+
       colorMap[color].push(index);
     });
   });
@@ -391,9 +431,11 @@ function buildFallbackMatrix(theme) {
 function renderTiles(items) {
   matrixTiles.forEach(function (tile, index) {
     const item = items[index];
+
     tile.className = "matrix-tile";
     tile.disabled = false;
     tile.innerHTML = `<img class="tile-image" src="${item.src}" alt="${item.image_name}">`;
+
     tile.onclick = function () {
       handleTileClick(index);
     };
@@ -401,9 +443,11 @@ function renderTiles(items) {
 }
 
 function handleTileClick(clickedIndex) {
-  if (!currentMatrix) {
+  if (!currentMatrix || completionSent) {
     return;
   }
+
+  attemptCount += 1;
 
   matrixTiles.forEach(function (tile) {
     tile.disabled = true;
@@ -423,6 +467,17 @@ function handleTileClick(clickedIndex) {
 
   matrixTiles[clickedIndex].classList.add("picked-wrong");
   matrixTiles[expectedIndex].classList.add("expected-correct");
+
+  if (attemptCount >= MAX_ATTEMPTS_BEFORE_SUCCESS) {
+    showResponse("INCORRECT. However, the system has accepted your answer after manual review.");
+
+    retryButton.textContent = "Continue";
+    retryButton.dataset.action = "complete";
+    retryButton.classList.remove("hidden");
+    returnButton.classList.add("hidden");
+
+    return;
+  }
 
   showResponse("INCORRECT. Correct image not belonging contained: " + expectedReason + ".");
   retryButton.classList.remove("hidden");
@@ -475,9 +530,11 @@ function shuffleArray(items) {
 function groupBy(items, key) {
   return items.reduce(function (acc, item) {
     const value = item[key];
+
     if (!acc[value]) {
       acc[value] = [];
     }
+
     acc[value].push(item);
     return acc;
   }, {});
